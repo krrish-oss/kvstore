@@ -1,7 +1,17 @@
 #include "hashtable.h"
 #include <fstream>
+#include <chrono>
 
 HashTable::HashTable(size_t capacity) : buckets_(capacity) {}
+
+long long HashTable::nowSec() {
+    return std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+bool HashTable::isExpired(const Entry& e) {
+    return e.expireAt != 0 && e.expireAt <= nowSec();
+}
 
 size_t HashTable::rawhash(const std::string& key) const {
     // djb2 - returns the raw number, no % here
@@ -15,77 +25,133 @@ void HashTable::resize() {
     std::vector<Bucket> newBuckets(newCap);
 
     for (auto& bucket : buckets_) {
-        for (auto& kv : bucket) {
-            size_t idx = rawhash(kv.first) % newCap;
-            newBuckets[idx].push_back(kv);
+        for (auto& e : bucket) {
+            size_t idx = rawhash(e.key) % newCap;
+            newBuckets[idx].push_back(e);
         }
     }
 
     buckets_ = std::move(newBuckets);
 }
 
-void HashTable::set(const std::string& key, const std::string& value) {
-    auto& existing = buckets_[rawhash(key) % buckets_.size()];
-    for (auto& kv : existing) {
-        if (kv.first == key) { kv.second = value; return; }
-    }
-
-    if (count_ + 1 > buckets_.size() * 0.75) resize();
-
+// Finds a live entry. If the entry exists but has expired, it is deleted
+// and nullptr is returned, so expired keys behave like missing keys.
+HashTable::Entry* HashTable::find(const std::string& key) {
     auto& bucket = buckets_[rawhash(key) % buckets_.size()];
-    bucket.emplace_back(key, value);
+    for (auto it = bucket.begin(); it != bucket.end(); ++it) {
+        if (it->key == key) {
+            if (isExpired(*it)) {
+                bucket.erase(it);
+                --count_;
+                return nullptr;
+            }
+            return &(*it);
+        }
+    }
+    return nullptr;
+}
+
+void HashTable::put(const std::string& key, const std::string& value, long long expireAt) {
+    if (Entry* e = find(key)) {
+        e->value = value;
+        e->expireAt = expireAt;
+        return;
+    }
+    if (count_ + 1 > buckets_.size() * 0.75) resize();
+    buckets_[rawhash(key) % buckets_.size()].push_back(Entry{key, value, expireAt});
     ++count_;
 }
 
-bool HashTable::get(const std::string& key, std::string& out) const {
-    const auto& bucket = buckets_[rawhash(key) % buckets_.size()];
-    for (const auto& kv : bucket) {
-        if (kv.first == key) { out = kv.second; return true; }
-    }
-    return false;
+void HashTable::set(const std::string& key, const std::string& value) {
+    put(key, value, 0);   // a plain SET clears any old expiry
+}
+
+bool HashTable::get(const std::string& key, std::string& out) {
+    Entry* e = find(key);
+    if (!e) return false;
+    out = e->value;
+    return true;
 }
 
 bool HashTable::del(const std::string& key) {
     auto& bucket = buckets_[rawhash(key) % buckets_.size()];
     for (auto it = bucket.begin(); it != bucket.end(); ++it) {
-        if (it->first == key) { bucket.erase(it); --count_; return true; }
+        if (it->key == key) {
+            bool wasLive = !isExpired(*it);
+            bucket.erase(it);
+            --count_;
+            return wasLive;
+        }
     }
     return false;
 }
 
-bool HashTable::exists(const std::string& key) const {
-    std::string tmp;
-    return get(key, tmp);
+bool HashTable::exists(const std::string& key) {
+    return find(key) != nullptr;
 }
 
-// Each entry is written as:  keyLength valueLength keyvalue\n
+bool HashTable::expire(const std::string& key, long long seconds) {
+    Entry* e = find(key);
+    if (!e) return false;
+    if (seconds <= 0) {       // zero or negative: delete right away
+        del(key);
+        return true;
+    }
+    e->expireAt = nowSec() + seconds;
+    return true;
+}
+
+// -2 = key does not exist, -1 = key has no expiry, otherwise seconds left
+long long HashTable::ttl(const std::string& key) {
+    Entry* e = find(key);
+    if (!e) return -2;
+    if (e->expireAt == 0) return -1;
+    return e->expireAt - nowSec();
+}
+
+void HashTable::purgeExpired() {
+    for (auto& bucket : buckets_) {
+        for (auto it = bucket.begin(); it != bucket.end(); ) {
+            if (isExpired(*it)) {
+                it = bucket.erase(it);
+                --count_;
+            } else {
+                ++it;
+            }
+        }
+    }
+}
+
+// Each entry is written as:  expireAt keyLength valueLength keyvalue\n
 bool HashTable::save(const std::string& filename) const {
     std::ofstream out(filename, std::ios::binary);
     if (!out) return false;
     for (const auto& bucket : buckets_) {
-        for (const auto& kv : bucket) {
-            out << kv.first.size() << ' ' << kv.second.size() << ' '
-                << kv.first << kv.second << '\n';
+        for (const auto& e : bucket) {
+            if (isExpired(e)) continue;     // don't save dead keys
+            out << e.expireAt << ' ' << e.key.size() << ' ' << e.value.size() << ' '
+                << e.key << e.value << '\n';
         }
     }
     return out.good();
 }
 
-// Reads the file and adds every entry to the table.
-// Keys that already exist are overwritten with the saved value.
 bool HashTable::load(const std::string& filename) {
     std::ifstream in(filename, std::ios::binary);
     if (!in) return false;
 
+    long long expireAt;
     size_t klen, vlen;
-    while (in >> klen >> vlen) {
+    while (in >> expireAt >> klen >> vlen) {
         in.ignore(1);                       // the space after the lengths
         std::string key(klen, '\0');
         std::string value(vlen, '\0');
         in.read(&key[0], klen);
         in.read(&value[0], vlen);
         if (!in) return false;              // file was cut short or damaged
-        set(key, value);
+        if (expireAt == 0 || expireAt > nowSec()) {
+            put(key, value, expireAt);      // skip entries that already expired
+        }
         in.ignore(1);                       // the newline
     }
     return true;

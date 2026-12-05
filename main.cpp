@@ -34,7 +34,16 @@ int main() {
         } else if (cmd == "EXISTS") {
             iss >> key;
             std::cout << (db.exists(key) ? "1" : "0") << "\n";
+        } else if (cmd == "EXPIRE") {
+            long long secs = 0;
+            iss >> key >> secs;
+            if (key.empty() || iss.fail()) std::cout << "Usage: EXPIRE key seconds\n";
+            else std::cout << (db.expire(key, secs) ? "1" : "0") << "\n";
+        } else if (cmd == "TTL") {
+            iss >> key;
+            std::cout << db.ttl(key) << "\n";
         } else if (cmd == "STATS") {
+            db.purgeExpired();
             std::cout << "keys=" << db.size() << " capacity=" << db.capacity() << "\n";
         } else if (cmd == "SAVE") {
             if (db.save(DB_FILE)) std::cout << "OK\n";
