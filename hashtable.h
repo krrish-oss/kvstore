@@ -12,11 +12,13 @@ public:
     bool del(const std::string& key);
     bool exists(const std::string& key) const;
     size_t size() const { return count_; }
+    size_t capacity() const { return buckets_.size(); }
 
 private:
     using Bucket = std::list<std::pair<std::string, std::string>>;
     std::vector<Bucket> buckets_;
     size_t count_ = 0;
 
-    size_t hash(const std::string& key) const;
+    size_t rawhash(const std::string& key) const;
+    void resize();
 };

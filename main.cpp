@@ -28,6 +28,8 @@ int main() {
         } else if (cmd == "EXISTS") {
             iss >> key;
             std::cout << (db.exists(key) ? "1" : "0") << "\n";
+        } else if (cmd == "STATS") {
+            std::cout << "keys=" << db.size() << " capacity=" << db.capacity() << "\n";
         } else if (cmd == "EXIT" || cmd == "QUIT") {
             break;
         } else if (!cmd.empty()) {
