@@ -10,8 +10,12 @@ int main() {
         std::cout << "Loaded " << db.size() << " keys from " << DB_FILE << "\n";
     }
 
+    auto prompt = [&]() {
+        std::cout << (db.inTransaction() ? "kvstore(tx)> " : "kvstore> ");
+    };
+
     std::string line;
-    std::cout << "kvstore> ";
+    prompt();
     while (std::getline(std::cin, line)) {
         std::istringstream iss(line);
         std::string cmd, key, value;
@@ -45,19 +49,33 @@ int main() {
         } else if (cmd == "STATS") {
             db.purgeExpired();
             std::cout << "keys=" << db.size() << " capacity=" << db.capacity() << "\n";
+        } else if (cmd == "BEGIN") {
+            if (db.begin()) std::cout << "OK\n";
+            else std::cout << "Error: already in a transaction\n";
+        } else if (cmd == "COMMIT") {
+            if (db.commit()) std::cout << "OK\n";
+            else std::cout << "Error: no transaction in progress\n";
+        } else if (cmd == "ROLLBACK") {
+            if (db.rollback()) std::cout << "OK\n";
+            else std::cout << "Error: no transaction in progress\n";
         } else if (cmd == "SAVE") {
-            if (db.save(DB_FILE)) std::cout << "OK\n";
+            if (db.inTransaction()) std::cout << "Error: COMMIT or ROLLBACK first\n";
+            else if (db.save(DB_FILE)) std::cout << "OK\n";
             else std::cout << "Error: could not save\n";
         } else if (cmd == "LOAD") {
-            if (db.load(DB_FILE)) std::cout << "OK\n";
+            if (db.inTransaction()) std::cout << "Error: COMMIT or ROLLBACK first\n";
+            else if (db.load(DB_FILE)) std::cout << "OK\n";
             else std::cout << "Error: could not load\n";
         } else if (cmd == "EXIT" || cmd == "QUIT") {
+            if (db.inTransaction()) {
+                db.rollback();
+                std::cout << "Open transaction rolled back\n";
+            }
             break;
         } else if (!cmd.empty()) {
             std::cout << "Unknown command\n";
         }
-        std::cout << "kvstore> ";
+        prompt();
     }
     return 0;
-    
 }

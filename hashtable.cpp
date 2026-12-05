@@ -51,7 +51,21 @@ HashTable::Entry* HashTable::find(const std::string& key) {
     return nullptr;
 }
 
+// Inside a transaction, remember what this key looked like before it changes.
+void HashTable::record(const std::string& key) {
+    if (!inTx_) return;
+    Undo u;
+    u.key = key;
+    if (Entry* e = find(key)) {
+        u.existed = true;
+        u.value = e->value;
+        u.expireAt = e->expireAt;
+    }
+    undoLog_.push_back(std::move(u));
+}
+
 void HashTable::put(const std::string& key, const std::string& value, long long expireAt) {
+    record(key);
     if (Entry* e = find(key)) {
         e->value = value;
         e->expireAt = expireAt;
@@ -74,6 +88,7 @@ bool HashTable::get(const std::string& key, std::string& out) {
 }
 
 bool HashTable::del(const std::string& key) {
+    record(key);
     auto& bucket = buckets_[rawhash(key) % buckets_.size()];
     for (auto it = bucket.begin(); it != bucket.end(); ++it) {
         if (it->key == key) {
@@ -93,6 +108,7 @@ bool HashTable::exists(const std::string& key) {
 bool HashTable::expire(const std::string& key, long long seconds) {
     Entry* e = find(key);
     if (!e) return false;
+    record(key);
     if (seconds <= 0) {       // zero or negative: delete right away
         del(key);
         return true;
@@ -120,6 +136,31 @@ void HashTable::purgeExpired() {
             }
         }
     }
+}
+
+bool HashTable::begin() {
+    if (inTx_) return false;          // no nested transactions
+    inTx_ = true;
+    undoLog_.clear();
+    return true;
+}
+
+bool HashTable::commit() {
+    if (!inTx_) return false;
+    inTx_ = false;                    // changes are already in the table
+    undoLog_.clear();
+    return true;
+}
+
+bool HashTable::rollback() {
+    if (!inTx_) return false;
+    inTx_ = false;                    // so the undo steps below are not logged again
+    for (auto it = undoLog_.rbegin(); it != undoLog_.rend(); ++it) {
+        if (it->existed) put(it->key, it->value, it->expireAt);
+        else del(it->key);
+    }
+    undoLog_.clear();
+    return true;
 }
 
 // Each entry is written as:  expireAt keyLength valueLength keyvalue\n
