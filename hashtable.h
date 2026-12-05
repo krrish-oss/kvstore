@@ -14,6 +14,9 @@ public:
     size_t size() const { return count_; }
     size_t capacity() const { return buckets_.size(); }
 
+    bool save(const std::string& filename) const;
+    bool load(const std::string& filename);
+
 private:
     using Bucket = std::list<std::pair<std::string, std::string>>;
     std::vector<Bucket> buckets_;

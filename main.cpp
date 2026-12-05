@@ -2,8 +2,14 @@
 #include <sstream>
 #include "hashtable.h"
 
+const std::string DB_FILE = "data.db";
+
 int main() {
     HashTable db;
+    if (db.load(DB_FILE)) {
+        std::cout << "Loaded " << db.size() << " keys from " << DB_FILE << "\n";
+    }
+
     std::string line;
     std::cout << "kvstore> ";
     while (std::getline(std::cin, line)) {
@@ -30,6 +36,12 @@ int main() {
             std::cout << (db.exists(key) ? "1" : "0") << "\n";
         } else if (cmd == "STATS") {
             std::cout << "keys=" << db.size() << " capacity=" << db.capacity() << "\n";
+        } else if (cmd == "SAVE") {
+            if (db.save(DB_FILE)) std::cout << "OK\n";
+            else std::cout << "Error: could not save\n";
+        } else if (cmd == "LOAD") {
+            if (db.load(DB_FILE)) std::cout << "OK\n";
+            else std::cout << "Error: could not load\n";
         } else if (cmd == "EXIT" || cmd == "QUIT") {
             break;
         } else if (!cmd.empty()) {
