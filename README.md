@@ -68,6 +68,7 @@ hashtable.h     HashTable class declaration
 hashtable.cpp   hash table, expiry, persistence and transactions
 main.cpp        command-line interface
 tests.cpp       automated tests
+DESIGN.md       design decisions and trade-offs
 ```
 
 ## Tests
@@ -76,6 +77,9 @@ g++ -std=c++17 -Wall tests.cpp hashtable.cpp -o tests
 ./tests
 ```
 The tests cover basic operations, resizing with 1000 keys, expiry, save/load and transactions. Last run: 13 tests, 73 checks, all passing.
+
+## Design
+See [DESIGN.md](DESIGN.md) for the design decisions and trade-offs.
 
 ## Limitations
 - Single user and single thread, so there is no isolation between transactions.
@@ -88,4 +92,5 @@ The tests cover basic operations, resizing with 1000 keys, expiry, save/load and
 - [x] Key expiry (`EXPIRE`, `TTL`)
 - [x] Transactions (`BEGIN`, `COMMIT`, `ROLLBACK`)
 - [x] Automated tests
+- [x] Design write-up
 - [ ] Demo GIF
