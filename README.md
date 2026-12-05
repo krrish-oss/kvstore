@@ -2,6 +2,9 @@
 
 A Redis-like in-memory key-value store written in C++ from scratch.
 
+## Demo
+![kvstore demo](demo.gif)
+
 ## Features
 - Custom hash table with chaining (no `unordered_map`)
 - Automatic resizing when the load factor passes 0.75
@@ -69,6 +72,7 @@ hashtable.cpp   hash table, expiry, persistence and transactions
 main.cpp        command-line interface
 tests.cpp       automated tests
 DESIGN.md       design decisions and trade-offs
+demo.gif        short terminal demo
 ```
 
 ## Tests
@@ -93,4 +97,4 @@ See [DESIGN.md](DESIGN.md) for the design decisions and trade-offs.
 - [x] Transactions (`BEGIN`, `COMMIT`, `ROLLBACK`)
 - [x] Automated tests
 - [x] Design write-up
-- [ ] Demo GIF
+- [x] Demo GIF
